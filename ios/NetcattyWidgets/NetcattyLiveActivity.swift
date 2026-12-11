@@ -160,10 +160,11 @@ struct NetcattyLiveActivityWidget: Widget {
             .font(.caption.weight(.semibold))
             .foregroundStyle(alertTint(state))
         } else {
-          // Number of open tabs.
+          // Number of open tabs, always shown (also "1"). White: the icon
+          // alone carries the connection state.
           Text("\(state.count)")
             .font(.callout.weight(.semibold).monospacedDigit())
-            .foregroundStyle(tint)
+            .foregroundStyle(.white)
             .fixedSize()
             .padding(.trailing, 2)
         }
