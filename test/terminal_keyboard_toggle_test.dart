@@ -95,6 +95,28 @@ void main() {
     expect(shows, 1, reason: 'an open keyboard is hidden, not shown again');
   });
 
+  testWidgets('quick keys show only while the keyboard is open',
+      (tester) async {
+    final open = ValueNotifier<bool>(false);
+    addTearDown(open.dispose);
+    await tester
+        .pumpWidget(_toolbar(keyboardOpen: open, onShowKeyboard: _ignore));
+    await tester.pump();
+
+    expect(find.text('Esc'), findsNothing);
+    expect(find.byKey(const ValueKey('terminal-action-hide-keyboard')),
+        findsOneWidget,
+        reason: 'the action row stays to bring the keyboard back');
+
+    open.value = true;
+    await tester.pump();
+    expect(find.text('Esc'), findsOneWidget);
+
+    open.value = false;
+    await tester.pump();
+    expect(find.text('Esc'), findsNothing);
+  });
+
   testWidgets('a 13th key keeps two rows; Ctrl+C sends ^C', (tester) async {
     final sent = <String>[];
     await tester.pumpWidget(
