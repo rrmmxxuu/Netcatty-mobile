@@ -146,43 +146,27 @@ struct NetcattyLiveActivityWidget: Widget {
           .padding(.bottom, 4)
         }
       } compactLeading: {
-        // The dot sits inside the frame: the compact region clips anything
-        // drawn outside it, which cut the dot in half.
-        ZStack(alignment: .bottomTrailing) {
-          DistroGlyph(distro: state.activeDistro)
-            .foregroundStyle(tint)
-            .frame(width: 18, height: 18)
-            .frame(width: 24, height: 24, alignment: .topLeading)
-          Circle()
-            .fill(tint)
-            .frame(width: 8, height: 8)
-            .overlay(Circle().stroke(Color.black, lineWidth: 2))
-        }
-        .frame(width: 24, height: 24)
-        .padding(.leading, 2)
+        // Kept as narrow as the trailing count: a wide compact island grows
+        // over the status bar's signal and Wi-Fi icons.
+        DistroGlyph(distro: state.activeDistro)
+          .foregroundStyle(tint)
+          .frame(width: 18, height: 18)
+          .padding(.leading, 2)
       } compactTrailing: {
         if hasAlert(state) {
-          HStack(spacing: 3) {
-            Image(systemName: alertSymbol(state))
-            Text(alertShortLabel(state))
-              .lineLimit(1)
-          }
-          .font(.caption2.weight(.semibold))
-          .foregroundStyle(alertTint(state))
-          .frame(maxWidth: 78)
+          // Symbol only; the label is in the expanded island and the
+          // notification.
+          Image(systemName: alertSymbol(state))
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(alertTint(state))
         } else {
-          HStack(spacing: 3) {
-            Text(state.activeName)
-              .lineLimit(1)
-              .truncationMode(.tail)
-            if state.count > 1 {
-              Text("\(state.count)")
-                .foregroundStyle(.secondary)
-            }
-          }
-          .font(.caption2.weight(.semibold))
-          .foregroundStyle(tint)
-          .frame(maxWidth: 78)
+          // Number of open tabs, always shown (also "1"). White: the icon
+          // alone carries the connection state.
+          Text("\(state.count)")
+            .font(.callout.weight(.semibold).monospacedDigit())
+            .foregroundStyle(.white)
+            .fixedSize()
+            .padding(.trailing, 2)
         }
       } minimal: {
         if hasAlert(state) {
