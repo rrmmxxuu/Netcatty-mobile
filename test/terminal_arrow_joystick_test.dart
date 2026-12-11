@@ -65,15 +65,16 @@ void main() {
       );
     });
 
-    test('repeat interval follows the quadratic curve and caps at 30 ms', () {
+    test('repeat interval falls geometrically from 1 s and caps at 30 ms', () {
       int interval(double distance) =>
           ArrowJoystickMapping.resolve(Offset(distance, 0), null)
               .interval!
               .inMilliseconds;
 
       final samples = [12.0, 30.0, 56.0, 75.0, 100.0].map(interval).toList();
-      expect(samples.first, 250);
-      expect(interval(56), 195);
+      expect(samples.first, 1000);
+      expect(interval(30), 488);
+      expect(interval(56), 173);
       expect(samples.last, 30);
       expect(interval(200), 30);
       for (var i = 1; i < samples.length; i++) {
@@ -105,30 +106,42 @@ void main() {
     expect(sent, hasLength(4));
   });
 
-  testWidgets('the next tick uses the newest distance for its next delay',
+  testWidgets('pulling further shortens a pending delay at once',
       (tester) async {
     final sent = <ArrowDirection>[];
     final controller = ArrowJoystickController(onArrow: sent.add);
     addTearDown(controller.dispose);
 
+    // Slowest speed: one key now, the next one a second later.
     controller.start();
     controller.update(const Offset(12, 0));
-    await tester.pump(const Duration(milliseconds: 100));
-    controller.update(const Offset(100, 0));
-    await tester.pump(const Duration(milliseconds: 149));
     expect(sent, [ArrowDirection.right]);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(sent, hasLength(1));
+
+    // Full speed: the pending 1 s delay restarts at 30 ms.
+    controller.update(const Offset(100, 0));
+    await tester.pump(const Duration(milliseconds: 29));
+    expect(sent, hasLength(1));
     await tester.pump(const Duration(milliseconds: 1));
     expect(sent, hasLength(2));
     await tester.pump(const Duration(milliseconds: 30));
     expect(sent, hasLength(3));
 
+    // Pulling back never postpones the tick already scheduled at 30 ms;
+    // the slower interval applies from the next key on.
     controller.update(const Offset(12, 0));
     await tester.pump(const Duration(milliseconds: 30));
     expect(sent, hasLength(4));
-    await tester.pump(const Duration(milliseconds: 249));
+    await tester.pump(const Duration(milliseconds: 999));
     expect(sent, hasLength(4));
     await tester.pump(const Duration(milliseconds: 1));
     expect(sent, List.filled(5, ArrowDirection.right));
+
+    // A small change in distance keeps the pending delay.
+    controller.update(const Offset(14, 0));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(sent, hasLength(5));
     controller.end();
   });
 

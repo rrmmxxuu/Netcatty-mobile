@@ -202,7 +202,7 @@ void main() {
     expect(scroll.pixels, scroll.maxScrollExtent);
     expect(session.input.modifiers, {'ctrl', 'alt'});
     session.terminal.write('\x1b[?1h');
-    await tester.pump(const Duration(milliseconds: 209));
+    await tester.pump(const Duration(milliseconds: 220));
     expect(output, ['\x1b[A', '\x1bOA']);
     expect(session.input.modifiers, {'ctrl', 'alt'});
 

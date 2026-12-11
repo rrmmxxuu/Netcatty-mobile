@@ -18,8 +18,9 @@ abstract final class ArrowJoystickMapping {
   // A comfortable thumb drag reaches full speed without using the whole pad.
   static const fullSpeedDistance = 100.0;
 
-  // Give short drags time to send just one arrow.
-  static const slowIntervalMs = 250;
+  // One step per second at the dead-zone edge, like Termius, so a short drag
+  // moves exactly one cell.
+  static const slowIntervalMs = 1000;
 
   // Cap the repeat rate even when the finger keeps moving away.
   static const fastIntervalMs = 30;
@@ -47,8 +48,11 @@ abstract final class ArrowJoystickMapping {
         ? (offset.dx < 0 ? ArrowDirection.left : ArrowDirection.right)
         : (offset.dy < 0 ? ArrowDirection.up : ArrowDirection.down);
     final t = speedOf(offset);
+    // Geometric interpolation: each equal step of distance multiplies the
+    // rate by the same factor, which feels even across the whole range
+    // (a linear or quadratic ramp from 1 s stays sluggish for most of it).
     final intervalMs =
-        slowIntervalMs - (slowIntervalMs - fastIntervalMs) * t * t;
+        slowIntervalMs * math.pow(fastIntervalMs / slowIntervalMs, t);
     return (
       direction: direction,
       interval: Duration(milliseconds: intervalMs.round()),
@@ -62,6 +66,12 @@ class ArrowJoystickController extends ChangeNotifier {
   final void Function(ArrowDirection) onArrow;
   Timer? _repeatTimer;
   Duration? _interval;
+
+  /// Delay of the pending repeat timer.
+  Duration? _scheduled;
+
+  // A pending delay is restarted when the new interval is under 2/3 of it.
+  static const _rescheduleRatio = 1.5;
 
   bool _active = false;
   bool get active => _active;
@@ -86,7 +96,7 @@ class ArrowJoystickController extends ChangeNotifier {
   void start() {
     if (_active) return;
     _active = true;
-    unawaited(HapticFeedback.selectionClick());
+    unawaited(HapticFeedback.lightImpact());
     notifyListeners();
   }
 
@@ -98,10 +108,14 @@ class ArrowJoystickController extends ChangeNotifier {
     if (next.direction != _direction) {
       _stopRepeat();
       _direction = next.direction;
-      if (_direction != null) {
-        unawaited(HapticFeedback.selectionClick());
-        _sendAndRepeat();
-      }
+      if (_direction != null) _sendAndRepeat();
+    } else if (_direction != null &&
+        _scheduled != null &&
+        _interval! * _rescheduleRatio < _scheduled!) {
+      // Pulled much further while a long delay is pending (up to 1 s at the
+      // slowest speed): restart it at the new speed instead of waiting.
+      _stopRepeat();
+      _schedule(_direction!);
     }
     notifyListeners();
   }
@@ -111,21 +125,28 @@ class ArrowJoystickController extends ChangeNotifier {
     if (direction == null) return;
     onArrow(direction);
     _sends++;
+    // Every key gets a tap, so the rate can be felt as well as seen.
+    unawaited(HapticFeedback.mediumImpact());
     // Drag updates notify on their own; a timer tick has to notify here.
     if (_repeatTimer == null && _active) notifyListeners();
-    if (_direction == direction && _repeatTimer == null) {
-      // Apply the latest distance to the next delay without postponing the
-      // currently scheduled tick on every drag update.
-      _repeatTimer = Timer(_interval!, () {
-        _repeatTimer = null;
-        _sendAndRepeat();
-      });
-    }
+    if (_direction == direction && _repeatTimer == null) _schedule(direction);
+  }
+
+  /// Schedules the next key with the current interval. Later drag updates
+  /// only shorten a pending delay (see [update]); they never postpone it.
+  void _schedule(ArrowDirection direction) {
+    _scheduled = _interval!;
+    _repeatTimer = Timer(_scheduled!, () {
+      _repeatTimer = null;
+      _scheduled = null;
+      _sendAndRepeat();
+    });
   }
 
   void _stopRepeat() {
     _repeatTimer?.cancel();
     _repeatTimer = null;
+    _scheduled = null;
   }
 
   void end() => cancel();
