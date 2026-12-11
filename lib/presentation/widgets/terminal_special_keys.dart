@@ -95,13 +95,20 @@ class _TerminalSpecialKeysState extends ConsumerState<TerminalSpecialKeys> {
             ? Colors.transparent
             : Theme.of(context).colorScheme.surface,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+          padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _quickKeyGrid(normalized, definitions),
-              const SizedBox(height: 4),
+              // The quick keys only help while typing: with the keyboard
+              // down only the action row stays (its keyboard button brings
+              // the keyboard and the keys back).
+              _whileKeyboardOpen(
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: _quickKeyGrid(normalized, definitions),
+                ),
+              ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: <Widget>[
@@ -238,6 +245,19 @@ class _TerminalSpecialKeysState extends ConsumerState<TerminalSpecialKeys> {
     );
     if (!mounted || selected == null) return;
     onSelect(selected == 'exit' ? null : selected);
+  }
+
+  /// Shows [child] only while the soft keyboard is up; always when the
+  /// keyboard state is unknown (no [TerminalSpecialKeys.keyboardOpen]).
+  Widget _whileKeyboardOpen(Widget child) {
+    final keyboardOpen = widget.keyboardOpen;
+    if (keyboardOpen == null || widget.onShowKeyboard == null) return child;
+    return ValueListenableBuilder<bool>(
+      valueListenable: keyboardOpen,
+      builder: (context, open, child) =>
+          open ? child! : const SizedBox.shrink(),
+      child: child,
+    );
   }
 
   Widget _keyboardButton() {

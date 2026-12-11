@@ -509,7 +509,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
         onPointerCancel: (_) => _copyHoldTimer?.cancel(),
         child: RepaintBoundary(
           child: _SettledHeight(
-            child: TerminalView(
+            builder: (height) => TerminalView(
               widget.session.terminal,
               autoResize: widget.autoResize,
               simulateScroll: false,
@@ -532,13 +532,43 @@ class _TerminalPaneState extends State<_TerminalPane> {
               deleteDetection: true,
               focusNode: _focusNode,
               autofocus: !widget.pictureInPicture && widget.tapToKeyboard,
-              padding: const EdgeInsets.all(8),
+              padding: _terminalPadding(height),
               textStyle: TerminalStyle(
                   fontSize: widget.fontSize, fontFamily: 'monospace'),
             ),
           ),
         ),
       );
+
+  /// Measured row height of the terminal font, for [_terminalPadding].
+  double? _lineHeight;
+
+  /// Padding around the terminal text. The rows rarely fill the height
+  /// exactly; the leftover (up to one row) goes above the text instead of
+  /// below it, so the last row sits right above the quick keys. Full-screen
+  /// apps such as zellij otherwise left a visible gap under their status bar.
+  EdgeInsets _terminalPadding(double? height) {
+    const base = EdgeInsets.fromLTRB(8, 6, 8, 4);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measureLineHeight());
+    final lineHeight = _lineHeight;
+    if (height == null || lineHeight == null || lineHeight <= 0) return base;
+    final available = height - base.vertical;
+    if (available <= lineHeight) return base;
+    final rows = (available / lineHeight).floor();
+    // A hair less than the exact leftover, so rounding never costs a row.
+    final leftover = math.max(0.0, available - rows * lineHeight - 0.01);
+    return base.copyWith(top: base.top + leftover);
+  }
+
+  void _measureLineHeight() {
+    if (!mounted) return;
+    final render = _terminalViewKey.currentState?.renderTerminal;
+    if (render == null || !render.attached || !render.hasSize) return;
+    final lineHeight = render.lineHeight;
+    if (lineHeight > 0 && (lineHeight - (_lineHeight ?? 0)).abs() > 0.01) {
+      setState(() => _lineHeight = lineHeight);
+    }
+  }
 
   /// Opens the copy sheet for a full-screen app. When the screen is split
   /// into framed panes (zellij), the sheet starts with the pane under [at]
@@ -828,9 +858,10 @@ class _TerminalSelectionHandlePainter extends CustomPainter {
 /// text jumped up and down. The child is clipped (or shows empty space at the
 /// bottom) for the short time until the height settles.
 class _SettledHeight extends StatefulWidget {
-  const _SettledHeight({required this.child});
+  const _SettledHeight({required this.builder});
 
-  final Widget child;
+  /// Builds the child for the settled height (null while unbounded).
+  final Widget Function(double? height) builder;
 
   @override
   State<_SettledHeight> createState() => _SettledHeightState();
@@ -877,7 +908,7 @@ class _SettledHeightState extends State<_SettledHeight> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final available = constraints.maxHeight;
-        if (!available.isFinite) return widget.child;
+        if (!available.isFinite) return widget.builder(null);
         _track(available);
         final height = _height!;
         return ClipRect(
@@ -885,7 +916,7 @@ class _SettledHeightState extends State<_SettledHeight> {
             alignment: Alignment.topCenter,
             minHeight: height,
             maxHeight: height,
-            child: widget.child,
+            child: widget.builder(height),
           ),
         );
       },
