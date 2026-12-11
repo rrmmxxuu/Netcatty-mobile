@@ -208,6 +208,7 @@ class _TerminalPane extends StatefulWidget {
     required this.secureKeyboard,
     required this.pictureInPicture,
     required this.transparentBackground,
+    required this.spaceJoystick,
     this.tapToKeyboard = true,
     this.imeSuggestions = false,
     this.autoResize = true,
@@ -220,6 +221,7 @@ class _TerminalPane extends StatefulWidget {
   final bool secureKeyboard;
   final bool pictureInPicture;
   final bool transparentBackground;
+  final bool spaceJoystick;
 
   /// Whether a tap may open the soft keyboard (setting, upstream #36).
   final bool tapToKeyboard;
@@ -244,7 +246,8 @@ class _TerminalPane extends StatefulWidget {
   State<_TerminalPane> createState() => _TerminalPaneState();
 }
 
-class _TerminalPaneState extends State<_TerminalPane> {
+class _TerminalPaneState extends State<_TerminalPane>
+    with WidgetsBindingObserver {
   final _controller = TerminalController(
     pointerInputs: const PointerInputs({PointerInput.scroll}),
   );
@@ -252,6 +255,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
   final _terminalStackKey = GlobalKey();
   final _scrollController = ScrollController();
   final _focusNode = FocusNode(debugLabel: 'terminal');
+  late final _arrowJoystick = ArrowJoystickController(onArrow: _sendArrow);
   Offset? _dragPointerToAnchor;
   Timer? _pictureInPictureUpdateTimer;
   Timer? _copyHoldTimer;
@@ -259,9 +263,15 @@ class _TerminalPaneState extends State<_TerminalPane> {
   bool _copySnapshotOpen = false;
   late bool _alternateScreen;
 
+  bool get _spaceJoystickEnabled =>
+      widget.spaceJoystick &&
+      defaultTargetPlatform == TargetPlatform.iOS &&
+      !widget.pictureInPicture;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _alternateScreen = widget.session.terminal.isUsingAltBuffer;
     widget.session.terminal.addListener(_onTerminalChanged);
     _focusNode.addListener(_onFocusChanged);
@@ -274,10 +284,12 @@ class _TerminalPaneState extends State<_TerminalPane> {
   @override
   void didUpdateWidget(covariant _TerminalPane oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!_spaceJoystickEnabled) _arrowJoystick.cancel();
     if (oldWidget.secureKeyboard != widget.secureKeyboard ||
         oldWidget.imeSuggestions != widget.imeSuggestions) {
       // xterm keeps the platform TextInputConnection alive while the view is
       // mounted. Recreate it so Android and iOS receive the new input type.
+      _arrowJoystick.cancel();
       _terminalViewKey = GlobalKey<TerminalViewState>();
     }
     if (!identical(oldWidget.keyboard, widget.keyboard)) {
@@ -287,6 +299,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
     }
     if (oldWidget.session.id != widget.session.id ||
         oldWidget.session.terminal != widget.session.terminal) {
+      _arrowJoystick.cancel();
       oldWidget.session.terminal.removeListener(_onTerminalChanged);
       widget.session.terminal.addListener(_onTerminalChanged);
       _alternateScreen = widget.session.terminal.isUsingAltBuffer;
@@ -302,6 +315,8 @@ class _TerminalPaneState extends State<_TerminalPane> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _arrowJoystick.dispose();
     widget.session.terminal.removeListener(_onTerminalChanged);
     widget.keyboard?.detach(this);
     _pictureInPictureUpdateTimer?.cancel();
@@ -318,7 +333,50 @@ class _TerminalPaneState extends State<_TerminalPane> {
     widget.keyboard?.report(this, _focusNode.hasFocus);
     if (_focusNode.hasFocus) {
       widget.onActivate?.call();
+    } else {
+      _arrowJoystick.cancel();
     }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _arrowJoystick.cancel();
+  }
+
+  void _handleFloatingCursor(RawFloatingCursorPoint point) {
+    switch (point.state) {
+      case FloatingCursorDragState.Start:
+        if (_focusNode.hasFocus &&
+            WidgetsBinding.instance.lifecycleState ==
+                AppLifecycleState.resumed) {
+          _arrowJoystick.start();
+        }
+      case FloatingCursorDragState.Update:
+        _arrowJoystick.update(point.offset!);
+      case FloatingCursorDragState.End:
+        _arrowJoystick.end();
+    }
+  }
+
+  void _sendArrow(ArrowDirection direction) {
+    if (_terminalViewKey.currentState?.hasInputConnection != true) {
+      _arrowJoystick.cancel();
+      return;
+    }
+    if (_scrollController.hasClients) {
+      final position = _scrollController.position;
+      position.jumpTo(position.maxScrollExtent);
+    }
+    final key = switch (direction) {
+      ArrowDirection.up => TerminalKey.arrowUp,
+      ArrowDirection.down => TerminalKey.arrowDown,
+      ArrowDirection.left => TerminalKey.arrowLeft,
+      ArrowDirection.right => TerminalKey.arrowRight,
+    };
+    final session = widget.session;
+    session.input.withoutModifiers(() {
+      session.terminal.keyInput(key);
+    });
   }
 
   bool get _scrolledToBottom {
@@ -465,6 +523,18 @@ class _TerminalPaneState extends State<_TerminalPane> {
                     label: const LText('复制'),
                   ),
                 ),
+              if (_spaceJoystickEnabled)
+                Positioned.fill(
+                  child: ArrowJoystickOverlay(
+                    controller: _arrowJoystick,
+                    // Below the copy button when it is shown.
+                    top: (widget.hasTopRightOverlay ? 46 : 10) +
+                        (!widget.pictureInPicture &&
+                                (selection != null || _alternateScreen)
+                            ? 48
+                            : 0),
+                  ),
+                ),
             ],
           );
         },
@@ -527,6 +597,8 @@ class _TerminalPaneState extends State<_TerminalPane> {
                       ? TextInputType.text
                       : TextInputType.emailAddress,
               keepImeContext: widget.imeSuggestions && !widget.secureKeyboard,
+              onFloatingCursor:
+                  _spaceJoystickEnabled ? _handleFloatingCursor : null,
               // zellij tabs and panes react to taps when mouse mode is on.
               touchTapsAsClicks: !widget.pictureInPicture,
               deleteDetection: true,

@@ -21,6 +21,7 @@ class CustomTextEdit extends StatefulWidget {
     this.keyboardAppearance = Brightness.light,
     this.deleteDetection = false,
     this.keepImeContext = false,
+    this.onFloatingCursor,
   }) : viewId = viewId ?? PlatformDispatcher.instance.implicitView?.viewId {
     if (this.viewId == null) {
       throw Exception('Cannot open input connection without a valid viewId.');
@@ -57,6 +58,9 @@ class CustomTextEdit extends StatefulWidget {
   /// resetting it after every key, so keyboards can show suggestions without
   /// flickering. See [CustomTextEditState._applyKeepingContext].
   final bool keepImeContext;
+
+  /// Opts into floating cursor events and suspends text input for the gesture.
+  final void Function(RawFloatingCursorPoint point)? onFloatingCursor;
 
   final int? viewId;
 
@@ -119,9 +123,9 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
   }
 
   void closeKeyboard() {
-    if (hasInputConnection) {
-      _connection?.close();
-    }
+    final wasFloating = _floatingCursorActive;
+    _closeInputConnectionIfNeeded();
+    if (wasFloating) _reportFloatingCursorEnd();
   }
 
   void setEditingState(TextEditingValue value) {
@@ -195,9 +199,14 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
   }
 
   void _closeInputConnectionIfNeeded() {
-    if (_connection != null && _connection!.attached) {
+    if (hasInputConnection) {
       _connection!.close();
-      _connection = null;
+    }
+    _connection = null;
+    if (_floatingCursorActive) {
+      _floatingCursorActive = false;
+      _awaitingReturnInsert = false;
+      _currentEditingState = _initEditingState;
     }
   }
 
@@ -226,6 +235,13 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
   @override
   void updateEditingValue(TextEditingValue value) {
     _currentEditingState = value;
+
+    if (_floatingCursorActive) {
+      // A committed update during the gesture also consumes any pending iOS
+      // return echo, just as it would outside the gesture.
+      if (value.composing.isCollapsed) _awaitingReturnInsert = false;
+      return;
+    }
 
     // Get input after composing is done
     if (!_currentEditingState.composing.isCollapsed) {
@@ -346,6 +362,7 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
 
   @override
   void performAction(TextInputAction action) {
+    if (_floatingCursorActive) return;
     // print('performAction $action');
     widget.onAction(action);
     final iosReturn = action == TextInputAction.newline &&
@@ -364,9 +381,45 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
     }
   }
 
+  bool _floatingCursorActive = false;
+
   @override
   void updateFloatingCursor(RawFloatingCursorPoint point) {
-    // print('updateFloatingCursor $point');
+    switch (point.state) {
+      case FloatingCursorDragState.Start:
+        if (widget.onFloatingCursor == null) return;
+        _floatingCursorActive = true;
+        widget.onComposing(null);
+      case FloatingCursorDragState.Update:
+        if (!_floatingCursorActive) return;
+      case FloatingCursorDragState.End:
+        if (!_floatingCursorActive) return;
+        _floatingCursorActive = false;
+        _restoreFloatingCursorBaseline();
+    }
+    widget.onFloatingCursor?.call(point);
+  }
+
+  void _restoreFloatingCursorBaseline() {
+    final text = widget.keepImeContext ? _committedText : _initEditingState.text;
+    final value = _currentEditingState;
+    // Discard field changes we did not send and put the hidden caret back at
+    // the end, where the next edit can be diffed against the committed text.
+    if (value.text != text ||
+        !value.composing.isCollapsed ||
+        !value.selection.isCollapsed ||
+        value.selection.extentOffset != text.length) {
+      setEditingState(TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      ));
+    }
+  }
+
+  void _reportFloatingCursorEnd() {
+    widget.onFloatingCursor?.call(
+      RawFloatingCursorPoint(state: FloatingCursorDragState.End),
+    );
   }
 
   @override
@@ -376,7 +429,10 @@ class CustomTextEditState extends State<CustomTextEdit> with TextInputClient {
 
   @override
   void connectionClosed() {
-    // print('connectionClosed');
+    if (!_floatingCursorActive) return;
+    _connection?.connectionClosedReceived();
+    _closeInputConnectionIfNeeded();
+    _reportFloatingCursorEnd();
   }
 
   @override

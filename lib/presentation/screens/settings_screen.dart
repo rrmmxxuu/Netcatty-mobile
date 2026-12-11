@@ -687,6 +687,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               .read(settingsControllerProvider.notifier)
                               .updateTerminalImeSuggestions(value),
                     ),
+                    if (Platform.isIOS)
+                      AppleSwitchListTile(
+                        key: const ValueKey('terminal-space-joystick'),
+                        contentPadding: EdgeInsets.zero,
+                        title: const LText('空格键方向摇杆'),
+                        subtitle: const LText('长按空格键拖动，发送方向键；离中心越远重复越快（iOS）'),
+                        value: ref
+                            .watch(settingsControllerProvider)
+                            .terminalSpaceJoystick,
+                        onChanged: (value) => ref
+                            .read(settingsControllerProvider.notifier)
+                            .updateTerminalSpaceJoystick(value),
+                      ),
                     AppleSwitchListTile(
                       key: const ValueKey('terminal-tap-to-keyboard'),
                       contentPadding: EdgeInsets.zero,

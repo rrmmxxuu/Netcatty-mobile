@@ -122,6 +122,7 @@ class TerminalView extends StatefulWidget {
     this.mouseCursor = SystemMouseCursors.text,
     this.keyboardType = TextInputType.emailAddress,
     this.keepImeContext = false,
+    this.onFloatingCursor,
     this.touchTapsAsClicks = false,
     this.keyboardAppearance = Brightness.dark,
     this.cursorType = TerminalCursorType.block,
@@ -198,6 +199,10 @@ class TerminalView extends StatefulWidget {
   /// Netcatty: keep the typed word in the platform text field so keyboards
   /// can show stable suggestions. Off by default (upstream behaviour).
   final bool keepImeContext;
+
+  /// Netcatty: receives floating cursor events from the software keyboard.
+  /// If null, gestures starting in the hidden field keep the usual input behavior.
+  final void Function(RawFloatingCursorPoint point)? onFloatingCursor;
 
   /// Netcatty: when the running program has enabled mouse reporting (zellij,
   /// tmux with `mouse on`, vim with `mouse=a`), a finger tap is reported as a
@@ -496,6 +501,7 @@ class TerminalViewState extends State<TerminalView> {
         autofocus: widget.autofocus,
         inputType: widget.keyboardType,
         keepImeContext: widget.keepImeContext,
+        onFloatingCursor: widget.readOnly ? null : widget.onFloatingCursor,
         keyboardAppearance: widget.keyboardAppearance,
         deleteDetection: widget.deleteDetection,
         onInsert: _onInsert,

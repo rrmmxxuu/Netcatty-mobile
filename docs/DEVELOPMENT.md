@@ -59,7 +59,7 @@ dart format --output=none --set-exit-if-changed lib test
 
 ### 依赖：vendored 的 xterm2 与 prism_ui
 
-终端模拟器 `xterm2` 不从 pub.dev 解析，而是以 vendored 形式放在 `packages/xterm2`（来源 5.2.0，MIT）。本地改动只有输入法联想开关，记录在 `packages/xterm2/VENDORED.md`。格式检查范围仍是 `lib test`，`analysis_options.yaml` 排除了 `packages/**`。升级时复制新版 `lib/`、`LICENSE` 和 `pubspec.yaml`，再按 `VENDORED.md` 重新应用本地改动。
+终端模拟器 `xterm2` 不从 pub.dev 解析，而是以 vendored 形式放在 `packages/xterm2`（来源 5.2.0，MIT）。本地改动记录在 `packages/xterm2/VENDORED.md`，包括输入法联想开关与空格键方向摇杆所用的浮动光标回调。格式检查范围仍是 `lib test`，`analysis_options.yaml` 排除了 `packages/**`。升级时复制新版 `lib/`、`LICENSE` 和 `pubspec.yaml`，再按 `VENDORED.md` 重新应用本地改动。
 
 悬浮底栏、固定底栏与液态玻璃着色器组件 `prism_ui` 同样以 vendored 形式放在 `packages/prism_ui`（来源 0.1.3，GPL-3.0，保留 `NOTICE` 第三方声明），说明见 `packages/prism_ui/VENDORED.md`。必须保留包名 `prism_ui`，以便正确加载 `packages/prism_ui/shaders/*.frag` 着色器资产。
 
@@ -153,6 +153,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 | `terminal_connection_dialog_test.dart` | Pending 标签、连接弹窗和会话隔离 |
 | `terminal_input_controller_test.dart` | 软键盘输入、iOS 回车重复上报折叠与工具栏修饰键 |
 | `ios_return_key_pairing_test.dart` | iOS 回车键 `performAction` 与随后 `\n` 插入按顺序配对（不依赖时间窗），联想词模式不重发整词 |
+| `terminal_arrow_joystick_test.dart` | 空格键摇杆死区、轴向迟滞、重复间隔、停止条件、普通与应用方向键编码，以及拖动期间屏蔽输入法编辑 |
 | `ssh_identity_test.dart` | 主机私钥装配、空口令归一化与私钥类型识别 |
 | `host_auth_resolver_test.dart` | 桌面端 `identities`/`groupConfigs` 凭据解析、旧版认证兼容与安全存储脱敏 |
 | `sftp_terminal_usability_test.dart` | SFTP 递归传输、进度、零拷贝、快捷键与 PiP 文本 |
@@ -161,7 +162,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 | `ssh_key_passphrase_test.dart` | 加密私钥的口令询问、内存缓存、格式检查与后台解密 |
 | `ssh_address_test.dart` | IPv6 字面量、HTTP CONNECT 与 SOCKS5 的地址编码 |
 | `terminal_stream_decoding_test.dart` | SSH/Telnet 输出按流解码多字节字符，Telnet 命令过滤 |
-| `terminal_keyboard_toggle_test.dart` | 点击终端弹出键盘的开关、键盘按钮与快捷键栏布局 |
+| `terminal_keyboard_toggle_test.dart` | 终端键盘偏好与空格键摇杆开关的 JSON 持久化、键盘按钮与快捷键栏布局 |
 | `terminal_touch_click_test.dart` | 远端开启鼠标上报时手指轻点发送左键点击，滑动与未开启鼠标模式时不发送 |
 | `ai_agent_test.dart` | 命令风险分级与各权限模式的确认规则 |
 | `server_process_test.dart` / `server_network_test.dart` | 进程与网络连接的采集命令、增量计算与解析 |
@@ -172,7 +173,7 @@ flutter test test/cloud_sync_service_test.dart test/netcatty_crypto_test.dart te
 | `prism_navigation_dock_test.dart` | `prism_ui` 悬浮/固定底栏、`HomeTabStack` 状态保持及外观设置页交互 |
 | `home_back_navigation_test.dart` | 系统返回键的动作判定、标签页历史、根路由接线，设置分区页先回设置主页 |
 | `apple_controls_test.dart` | Apple / FlClash 风格弹窗、胶囊按钮、开关、分段控件与下拉选择器 |
-| `terminal_split_and_tab_drag_test.dart` | 终端分屏偏好设置、同机/跨机分屏选择器及药丸标签拖动 |
+| `terminal_split_and_tab_drag_test.dart` | 终端分屏偏好设置、同机/跨机分屏选择器、药丸标签拖动，以及摇杆在终端窗格中的启用条件与取消 |
 | `rsa_key_pair_variants_test.dart` | `rsa-sha2-512` / `ssh-rsa` 纯 Dart RSA 签名扩展与 Ed25519 保持不变 |
 | `auto_update_prompt_test.dart` | 冷启动更新弹窗、跳过此版本/下次再说、自动与 Beta 更新本地开关及同步隔离 |
 | `settings_navigation_test.dart` | 设置页嵌套导航退场防重入、透明背景互斥交叉淡入淡出、Android 边缘返回与跨标签退场清理 |

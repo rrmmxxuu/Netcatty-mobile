@@ -226,6 +226,9 @@ const englishTranslations = <String, String>{
   '显示输入法联想词': 'Show keyboard suggestions',
   '打字时输入法候选栏保持稳定、可选择联想词。关闭后每个按键都会清空输入框，候选栏会闪烁、无法选词':
       'Keeps the keyboard suggestion bar steady so suggestions can be picked. When off, the input field is cleared after every key, so the bar flickers and suggestions cannot be picked.',
+  '空格键方向摇杆': 'Space bar arrow joystick',
+  '长按空格键拖动，发送方向键；离中心越远重复越快（iOS）':
+      'Hold the space bar and drag to send arrow keys. Drag farther from the center to repeat faster (iOS).',
   '已连接': 'Connected',
   'Gist 元数据过大（修订历史或其他文件太多），请新建一个只存放保险库的 Gist':
       'The gist metadata is too large (too many revisions or other files). Create a new gist that only holds the vault',

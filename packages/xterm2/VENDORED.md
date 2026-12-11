@@ -31,7 +31,14 @@ finger tap is sent as a left-button press and release at the tapped cell, so
 zellij tabs and panes can be tapped. The press is not sent on touch-down, which
 would leave the button held when the touch turns into a scroll or long press.
 
+Local change: an optional `onFloatingCursor` callback on `TerminalView` and
+`CustomTextEdit` forwards the software keyboard's floating-cursor gestures.
+A gesture starting with the callback installed records editing updates without
+forwarding text, deletes or actions, then restores the hidden field's committed
+text and caret at the end. With no callback installed at start, the field uses
+its usual input behavior.
+
 To upgrade: copy the new release's `lib/`, `LICENSE` and `pubspec.yaml` here and
-re-apply the changes in `lib/src/ui/custom_text_edit.dart`,
-`lib/src/terminal_view.dart`, `lib/src/ui/glyph_fit.dart`, and
-`lib/src/ui/painter.dart`.
+re-apply the changes in `lib/src/terminal_view.dart` (including the
+floating-cursor callback), `lib/src/ui/custom_text_edit.dart`,
+`lib/src/ui/glyph_fit.dart`, and `lib/src/ui/painter.dart`.

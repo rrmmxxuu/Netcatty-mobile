@@ -42,6 +42,7 @@ class ConnectionCancelledException implements Exception {
 /// not share hardware modifier state on Android or iOS.
 class TerminalInputController extends ChangeNotifier {
   Set<String> modifiers = const {};
+  bool _bypassModifiers = false;
 
   void setModifiers(Iterable<String> value) {
     final next = Set<String>.unmodifiable(value);
@@ -52,9 +53,20 @@ class TerminalInputController extends ChangeNotifier {
 
   void clearModifiers() => setModifiers(const {});
 
+  /// Sends synchronous terminal input while preserving pending toolbar keys.
+  void withoutModifiers(VoidCallback send) {
+    final previous = _bypassModifiers;
+    _bypassModifiers = true;
+    try {
+      send();
+    } finally {
+      _bypassModifiers = previous;
+    }
+  }
+
   String consume(String value) {
     final active = modifiers;
-    if (active.isEmpty || value.isEmpty) return value;
+    if (_bypassModifiers || active.isEmpty || value.isEmpty) return value;
     modifiers = const {};
     notifyListeners();
     final shift = active.contains('shift');

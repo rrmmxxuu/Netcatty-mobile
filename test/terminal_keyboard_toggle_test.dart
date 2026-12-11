@@ -58,6 +58,19 @@ void main() {
     );
   });
 
+  test('space joystick defaults on and round-trips through JSON', () {
+    expect(const AppSettings().terminalSpaceJoystick, isTrue);
+    expect(AppSettings.fromJson(const {}).terminalSpaceJoystick, isTrue);
+    for (final enabled in [false, true]) {
+      final settings = const AppSettings().copyWith(
+        terminalSpaceJoystick: enabled,
+      );
+      final json = settings.toJson();
+      expect(json['terminalSpaceJoystick'], enabled);
+      expect(AppSettings.fromJson(json).terminalSpaceJoystick, enabled);
+    }
+  });
+
   testWidgets('keyboard button shows the keyboard when it is closed',
       (tester) async {
     final open = ValueNotifier<bool>(false);

@@ -8,11 +8,15 @@ import 'package:netcatty_mobile/application/vault_controller.dart';
 import 'package:netcatty_mobile/domain/models/host.dart';
 import 'package:netcatty_mobile/domain/models/settings.dart';
 import 'package:netcatty_mobile/infrastructure/ssh/ssh_service.dart';
+import 'package:netcatty_mobile/infrastructure/ssh/terminal_input_filter.dart';
 import 'package:netcatty_mobile/infrastructure/storage/vault_repository.dart';
 import 'package:netcatty_mobile/presentation/screens/settings_screen.dart';
 import 'package:netcatty_mobile/presentation/screens/terminal_screen.dart';
 import 'package:netcatty_mobile/presentation/widgets/prism_bridge.dart';
+import 'package:netcatty_mobile/presentation/widgets/terminal_arrow_joystick.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+// ignore: implementation_imports
+import 'package:xterm2/src/ui/custom_text_edit.dart';
 import 'package:xterm2/xterm.dart';
 
 void main() {
@@ -141,6 +145,130 @@ void main() {
     expect(wrapperMaterial.color, Colors.transparent);
     expect(wrapperMaterial.elevation, 0);
   });
+
+  testWidgets('iOS pane sends plain arrows and cancels when input is lost',
+      (tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final session = _session('session-joystick', 'Joystick');
+    final output = <String>[];
+    session.terminal.onOutput = bindTerminalOutput(
+      session.input,
+      output.add,
+    ).write;
+    final settings = await _pumpTerminalScreen(tester, sessions: [session]);
+
+    final terminalView = find.byType(TerminalView);
+    final overlay = find.byType(ArrowJoystickOverlay);
+    final edit = find.byType(CustomTextEdit);
+    var field = tester.state<CustomTextEditState>(edit);
+    final view = tester.widget<TerminalView>(terminalView);
+    var joystick = tester.widget<ArrowJoystickOverlay>(overlay).controller;
+    expect(view.onFloatingCursor, isNotNull);
+    expect(field.hasInputConnection, isTrue);
+    expect(joystick.active, isFalse);
+
+    void drag(Offset offset) => field.updateFloatingCursor(
+          RawFloatingCursorPoint(
+            state: FloatingCursorDragState.Update,
+            offset: offset,
+          ),
+        );
+    void start() {
+      field.updateFloatingCursor(
+        RawFloatingCursorPoint(state: FloatingCursorDragState.Start),
+      );
+      drag(const Offset(0, -50));
+      expect(joystick.active, isTrue);
+    }
+
+    void end() => field.updateFloatingCursor(
+          RawFloatingCursorPoint(state: FloatingCursorDragState.End),
+        );
+    Future<void> expectStopped() async {
+      final sends = output.length;
+      await tester.pump(const Duration(seconds: 1));
+      expect(joystick.active, isFalse);
+      expect(output, hasLength(sends));
+    }
+
+    session.terminal.write(List.filled(100, 'history\r\n').join());
+    await tester.pump();
+    final scroll = view.scrollController!.position;
+    expect(scroll.maxScrollExtent, greaterThan(0));
+    scroll.jumpTo(0);
+    session.input.setModifiers(['ctrl', 'alt']);
+    start();
+    expect(output, ['\x1b[A']);
+    expect(scroll.pixels, scroll.maxScrollExtent);
+    expect(session.input.modifiers, {'ctrl', 'alt'});
+    session.terminal.write('\x1b[?1h');
+    await tester.pump(const Duration(milliseconds: 209));
+    expect(output, ['\x1b[A', '\x1bOA']);
+    expect(session.input.modifiers, {'ctrl', 'alt'});
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    drag(const Offset(0, -100));
+    await expectStopped();
+    end();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    start();
+    view.focusNode!.unfocus();
+    await tester.pump();
+    await expectStopped();
+
+    field.requestKeyboard();
+    await tester.pump();
+    start();
+    await settings.updateTerminalSpaceJoystick(false);
+    await tester.pump();
+    expect(tester.widget<TerminalView>(terminalView).onFloatingCursor, isNull);
+    expect(overlay, findsNothing);
+    await expectStopped();
+    final sends = output.length;
+    field.updateEditingValue(const TextEditingValue(text: '  ignored'));
+    expect(output, hasLength(sends));
+    end();
+    session.input.clearModifiers();
+    field.updateFloatingCursor(
+      RawFloatingCursorPoint(state: FloatingCursorDragState.Start),
+    );
+    field.updateEditingValue(const TextEditingValue(text: '  x'));
+    expect(output.last, 'x');
+    end();
+
+    await settings.updateTerminalSpaceJoystick(true);
+    await tester.pump();
+    start();
+    final container = ProviderScope.containerOf(tester.element(terminalView));
+    container.read(terminalPictureInPictureProvider.notifier).state = true;
+    await tester.pump();
+    expect(tester.widget<TerminalView>(terminalView).onFloatingCursor, isNull);
+    expect(overlay, findsNothing);
+    await expectStopped();
+
+    container.read(terminalPictureInPictureProvider.notifier).state = false;
+    await tester.pump();
+    field = tester.state<CustomTextEditState>(edit);
+    joystick = tester.widget<ArrowJoystickOverlay>(overlay).controller;
+    field.requestKeyboard();
+    await tester.pump();
+    start();
+    final sendsBeforeDispose = output.length;
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+    expect(output, hasLength(sendsBeforeDispose));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('Android pane leaves the floating cursor callback unset',
+      (tester) async {
+    await _pumpTerminalScreen(
+      tester,
+      sessions: [_session('session-android', 'Android')],
+    );
+    final view = tester.widget<TerminalView>(find.byType(TerminalView));
+    expect(view.onFloatingCursor, isNull);
+    expect(find.byType(ArrowJoystickOverlay), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('single-session split uses configured split preference',
       (tester) async {

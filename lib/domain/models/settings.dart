@@ -64,6 +64,7 @@ class AppSettings {
     this.terminalSecureKeyboard = false,
     this.terminalTapToKeyboard = true,
     this.terminalImeSuggestions = true,
+    this.terminalSpaceJoystick = true,
     this.terminalSplitDirection = 'topBottom',
     this.hostTapConnects = true,
     this.liveActivityEnabled = true,
@@ -144,6 +145,7 @@ class AppSettings {
       terminalSecureKeyboard: json['terminalSecureKeyboard'] == true,
       terminalTapToKeyboard: json['terminalTapToKeyboard'] != false,
       terminalImeSuggestions: json['terminalImeSuggestions'] != false,
+      terminalSpaceJoystick: json['terminalSpaceJoystick'] != false,
       terminalSplitDirection: _terminalSplitDirection(
         json['terminalSplitDirection']?.toString(),
       ),
@@ -212,6 +214,9 @@ class AppSettings {
   /// stable suggestions instead of flickering. Turning it off restores the
   /// upstream xterm behaviour (reset after every key).
   final bool terminalImeSuggestions;
+
+  /// Use the iOS keyboard space-bar gesture to send terminal arrow keys.
+  final bool terminalSpaceJoystick;
 
   /// Preferred split layout when tapping the terminal split action button:
   /// 'topBottom' or 'leftRight'.
@@ -284,6 +289,7 @@ class AppSettings {
     bool? terminalSecureKeyboard,
     bool? terminalTapToKeyboard,
     bool? terminalImeSuggestions,
+    bool? terminalSpaceJoystick,
     String? terminalSplitDirection,
     bool? hostTapConnects,
     bool? liveActivityEnabled,
@@ -326,6 +332,8 @@ class AppSettings {
             terminalTapToKeyboard ?? this.terminalTapToKeyboard,
         terminalImeSuggestions:
             terminalImeSuggestions ?? this.terminalImeSuggestions,
+        terminalSpaceJoystick:
+            terminalSpaceJoystick ?? this.terminalSpaceJoystick,
         terminalSplitDirection:
             terminalSplitDirection ?? this.terminalSplitDirection,
         hostTapConnects: hostTapConnects ?? this.hostTapConnects,
@@ -374,6 +382,7 @@ class AppSettings {
         'terminalSecureKeyboard': terminalSecureKeyboard,
         'terminalTapToKeyboard': terminalTapToKeyboard,
         'terminalImeSuggestions': terminalImeSuggestions,
+        'terminalSpaceJoystick': terminalSpaceJoystick,
         'terminalSplitDirection': terminalSplitDirection,
         'hostTapConnects': hostTapConnects,
         'liveActivityEnabled': liveActivityEnabled,

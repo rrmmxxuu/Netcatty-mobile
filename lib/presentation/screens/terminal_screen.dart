@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 
 import 'package:flutter/material.dart';
@@ -30,6 +31,7 @@ import '../widgets/host_system_icon.dart';
 import '../widgets/port_forward_sheet.dart';
 import '../widgets/server_monitor_sheet.dart';
 import '../theme.dart';
+import '../widgets/terminal_arrow_joystick.dart';
 import '../widgets/terminal_special_keys.dart';
 import '../widgets/system_management/system_management_sheet.dart';
 
@@ -82,6 +84,7 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
           terminalSecureKeyboard: value.terminalSecureKeyboard,
           terminalTapToKeyboard: value.terminalTapToKeyboard,
           terminalImeSuggestions: value.terminalImeSuggestions,
+          terminalSpaceJoystick: value.terminalSpaceJoystick,
           terminalQuickKeys: value.terminalQuickKeys,
           terminalCustomKeys: value.terminalCustomKeys,
           terminalSplitDirection: value.terminalSplitDirection,
@@ -350,6 +353,8 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
                                         settings.terminalTapToKeyboard,
                                     imeSuggestions:
                                         settings.terminalImeSuggestions,
+                                    spaceJoystick:
+                                        settings.terminalSpaceJoystick,
                                     keyboard:
                                         pictureInPicture ? null : _keyboard,
                                     pictureInPicture: pictureInPicture,
@@ -616,6 +621,7 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
       bool terminalSecureKeyboard,
       bool terminalTapToKeyboard,
       bool terminalImeSuggestions,
+      bool terminalSpaceJoystick,
       List<String> terminalQuickKeys,
       List<TerminalCustomKey> terminalCustomKeys,
       String terminalSplitDirection,
@@ -640,6 +646,7 @@ class _TerminalScreenState extends ConsumerState<TerminalScreen> {
           secureKeyboard: settings.terminalSecureKeyboard,
           tapToKeyboard: settings.terminalTapToKeyboard,
           imeSuggestions: settings.terminalImeSuggestions,
+          spaceJoystick: settings.terminalSpaceJoystick,
           autoResize: autoResize,
           keyboard: focused ? _keyboard : null,
           pictureInPicture: false,
