@@ -231,9 +231,13 @@ class TerminalView extends StatefulWidget {
   final bool touchLongPressDragsAsMouse;
 
   /// Netcatty: called when a long press taken over by
-  /// [touchLongPressDragsAsMouse] ends. [dragged] tells whether it was sent to
-  /// the program as a mouse drag.
-  final void Function(Offset globalPosition, bool dragged)? onTouchLongPressEnd;
+  /// [touchLongPressDragsAsMouse] ends. [dragged] holds the buffer cells where
+  /// the mouse drag sent to the program was pressed and released, or is null
+  /// when the finger was lifted without dragging.
+  final void Function(
+    Offset globalPosition,
+    (CellOffset from, CellOffset to)? dragged,
+  )? onTouchLongPressEnd;
 
   /// Netcatty: called after the program stored text on the clipboard through
   /// OSC 52.

@@ -44,7 +44,9 @@ with `mouse on`), a finger long press followed by a drag is sent as a
 left-button drag (press on the first move to another cell, motion per cell,
 release on lift) instead of starting a local selection, so the program selects
 and copies itself and its OSC 52 copy keeps wrapped rows joined. A hold without
-a drag sends nothing and is reported through `onTouchLongPressEnd`. OSC 52
+a drag sends nothing and is reported through `onTouchLongPressEnd` with no
+cells; after a drag it reports the press and release cells, so the app can
+draw handles and re-send the drag to adjust the selection. OSC 52
 stores within 3 s after such a drag are accepted without focus, and every
 store calls `onClipboardStored`. Touches `lib/src/terminal_view.dart`,
 `lib/src/ui/gesture/gesture_handler.dart` and

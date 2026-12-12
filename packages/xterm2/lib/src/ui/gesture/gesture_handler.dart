@@ -249,6 +249,9 @@ class _TerminalGestureHandlerState extends State<TerminalGestureHandler> {
   /// Cell of the last reported press or motion, to skip repeats.
   CellOffset? _mouseDragCell;
 
+  /// Cell where the mouse drag was pressed.
+  CellOffset? _mouseDragStartCell;
+
   bool get _longPressDragsAsMouse {
     final view = widget.terminalView.widget;
     if (!view.touchLongPressDragsAsMouse || widget.readOnly) return false;
@@ -286,10 +289,11 @@ class _TerminalGestureHandlerState extends State<TerminalGestureHandler> {
   void onLongPressEnd(LongPressEndDetails details) {
     if (!_mouseDragHold) return;
     _mouseDragHold = false;
-    final dragged = _mouseDragPressed;
-    if (dragged) {
+    (CellOffset, CellOffset)? dragged;
+    if (_mouseDragPressed) {
       _sendMouseDrag(details.localPosition, TerminalMouseButtonState.up);
       terminalView.markTouchMouseDragEnded();
+      dragged = (_mouseDragStartCell!, _mouseDragCell!);
     }
     _mouseDragPressed = false;
     terminalView.widget.onTouchLongPressEnd
@@ -307,6 +311,7 @@ class _TerminalGestureHandlerState extends State<TerminalGestureHandler> {
         }
         _mouseDragPressed = true;
         _sendMouseDrag(start, TerminalMouseButtonState.down);
+        _mouseDragStartCell = _mouseDragCell;
       }
       _sendMouseDrag(details.localPosition, TerminalMouseButtonState.down,
           motion: true);
