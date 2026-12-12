@@ -257,6 +257,15 @@ class _TerminalPaneState extends State<_TerminalPane>
   final _focusNode = FocusNode(debugLabel: 'terminal');
   late final _arrowJoystick = ArrowJoystickController(onArrow: _sendArrow);
   Offset? _dragPointerToAnchor;
+
+  /// Ends, in reading order, of the selection zellij / tmux made from a
+  /// long-press drag. Shown with handles; moving one re-sends the drag.
+  (CellOffset, CellOffset)? _muxSelection;
+
+  /// During a handle drag: the end that stays and the one being moved.
+  CellOffset? _muxFixed;
+  CellOffset? _muxMoving;
+  Offset? _muxPointerToAnchor;
   Timer? _pictureInPictureUpdateTimer;
   Timer? _copyHoldTimer;
   Offset? _copyHoldOrigin;
@@ -403,7 +412,10 @@ class _TerminalPaneState extends State<_TerminalPane>
     final alternate = widget.session.terminal.isUsingAltBuffer;
     if (alternate != _alternateScreen) {
       _copyHoldTimer?.cancel();
-      setState(() => _alternateScreen = alternate);
+      setState(() {
+        _alternateScreen = alternate;
+        _muxSelection = null;
+      });
     }
     if (_controller.selection != null &&
         _controller.selectionFor(widget.session.terminal.buffer) == null) {
@@ -509,6 +521,20 @@ class _TerminalPaneState extends State<_TerminalPane>
                   onPanUpdate: (details) => _updateHandleDrag(false, details),
                   onPanEnd: _endHandleDrag,
                 ),
+              if (!widget.pictureInPicture && _alternateScreen)
+                for (final start in const [true, false])
+                  if (_muxHandlePosition(start) case final anchor?)
+                    _TerminalSelectionHandle(
+                      key: ValueKey(
+                          'mux-selection-handle-${start ? 'start' : 'end'}'),
+                      anchor: anchor,
+                      color: scheme.primary,
+                      onPanStart: (details) =>
+                          _startMuxHandleDrag(start, details),
+                      onPanUpdate: (details) =>
+                          _updateMuxHandleDrag(start, details),
+                      onPanEnd: _endMuxHandleDrag,
+                    ),
               // Full-screen apps copy through a long press (the copy sheet),
               // so the button only appears for a selection in the shell.
               if (!widget.pictureInPicture &&
@@ -547,6 +573,9 @@ class _TerminalPaneState extends State<_TerminalPane>
   Widget _terminalContent(TerminalTheme theme) => Listener(
         onPointerDown: (event) {
           widget.onActivate?.call();
+          // Any new touch on the terminal ends adjusting; a tap also clears
+          // the program's own selection (it arrives as a click).
+          if (_muxSelection != null) setState(() => _muxSelection = null);
           _gateKeyboardForTap();
           final mouse = event.kind == PointerDeviceKind.mouse;
           // Switching input devices changes policy; repeated finger gestures do not.
@@ -661,9 +690,98 @@ class _TerminalPaneState extends State<_TerminalPane>
     };
   }
 
-  void _onTouchLongPressEnd(Offset globalPosition, bool dragged) {
-    // A hold without a drag still opens the copy sheet.
-    if (!dragged && _alternateScreen) _showCopySnapshot(at: globalPosition);
+  void _onTouchLongPressEnd(
+    Offset globalPosition,
+    (CellOffset, CellOffset)? dragged,
+  ) {
+    if (dragged == null) {
+      // A hold without a drag still opens the copy sheet.
+      if (_alternateScreen) _showCopySnapshot(at: globalPosition);
+      return;
+    }
+    setState(() => _muxSelection = _inReadingOrder(dragged.$1, dragged.$2));
+  }
+
+  static (CellOffset, CellOffset) _inReadingOrder(CellOffset a, CellOffset b) =>
+      b.isBefore(a) ? (b, a) : (a, b);
+
+  /// Sends a left-button event at the centre of [cell] to the program.
+  void _sendMuxMouse(
+    CellOffset cell,
+    TerminalMouseButtonState state, {
+    bool motion = false,
+  }) {
+    final render = _terminalViewKey.currentState?.renderTerminal;
+    if (render == null || !render.attached || !render.hasSize) return;
+    final cellSize = render.cellSize;
+    render.mouseEvent(
+      TerminalMouseButton.left,
+      state,
+      render.getOffset(cell) + Offset(cellSize.width / 2, cellSize.height / 2),
+      motion: motion,
+    );
+  }
+
+  /// Handle anchors of [_muxSelection]: the start handle sits at the bottom
+  /// left of the first cell, the end handle at the bottom right of the last.
+  Offset? _muxHandlePosition(bool start) {
+    final selection = _muxSelection;
+    if (selection == null) return null;
+    final (first, last) = selection;
+    return _selectionHandlePosition(
+      start ? first : CellOffset(last.x + 1, last.y),
+    );
+  }
+
+  void _startMuxHandleDrag(bool start, DragStartDetails details) {
+    final selection = _muxSelection;
+    final anchor = _muxHandlePosition(start);
+    final stackBox = _terminalStackKey.currentContext?.findRenderObject();
+    if (selection == null || anchor == null || stackBox is! RenderBox) return;
+    _muxPointerToAnchor =
+        details.globalPosition - stackBox.localToGlobal(anchor);
+    _muxFixed = start ? selection.$2 : selection.$1;
+    _muxMoving = start ? selection.$1 : selection.$2;
+    // A new drag from the end that stays: the program selects again.
+    _sendMuxMouse(_muxFixed!, TerminalMouseButtonState.down);
+  }
+
+  void _updateMuxHandleDrag(bool start, DragUpdateDetails details) {
+    final pointerToAnchor = _muxPointerToAnchor;
+    final fixed = _muxFixed;
+    final render = _terminalViewKey.currentState?.renderTerminal;
+    if (pointerToAnchor == null ||
+        fixed == null ||
+        render == null ||
+        !render.attached ||
+        !render.hasSize) {
+      return;
+    }
+    final cellSize = render.cellSize;
+    final anchor =
+        render.globalToLocal(details.globalPosition - pointerToAnchor);
+    // The anchor is a cell's bottom corner; step half a cell into that cell.
+    final cell = render.getCellOffset(anchor +
+        Offset(
+          start ? cellSize.width / 2 : -cellSize.width / 2,
+          -cellSize.height / 2,
+        ));
+    if (cell == _muxMoving) return;
+    _muxMoving = cell;
+    _sendMuxMouse(cell, TerminalMouseButtonState.down, motion: true);
+    setState(() => _muxSelection = _inReadingOrder(fixed, cell));
+  }
+
+  void _endMuxHandleDrag(DragEndDetails details) {
+    final moving = _muxMoving;
+    if (_muxFixed != null && moving != null) {
+      _sendMuxMouse(moving, TerminalMouseButtonState.up);
+      // Lets the program's OSC 52 copy through while the keyboard is away.
+      _terminalViewKey.currentState?.markTouchMouseDragEnded();
+    }
+    _muxFixed = null;
+    _muxMoving = null;
+    _muxPointerToAnchor = null;
   }
 
   void _onClipboardStored() {

@@ -10,7 +10,7 @@ void main() {
   late Terminal terminal;
   late TerminalController controller;
   late List<String> output;
-  late List<(Offset, bool)> ends;
+  late List<(Offset, (CellOffset, CellOffset)?)> ends;
   late int stored;
 
   Future<void> pump(WidgetTester tester, {bool dragsAsMouse = true}) async {
@@ -77,7 +77,10 @@ void main() {
     // Release where the drag ended, away from the press.
     expect(events.last.replaceAll('m', ''),
         isNot(events.first.replaceAll('M', '')));
-    expect(ends.single.$2, isTrue);
+    expect(ends.single.$2, isNotNull);
+    final (from, to) = ends.single.$2!;
+    expect(to.x, greaterThan(from.x));
+    expect(to.y, greaterThan(from.y));
     // The program does the selecting: no local selection.
     expect(controller.selection, isNull);
   });
@@ -88,7 +91,7 @@ void main() {
     terminal.write(enableDragMouse);
     await holdAndDrag(tester, Offset.zero);
     expect(mouse(), isEmpty);
-    expect(ends.single.$2, isFalse);
+    expect(ends.single.$2, isNull);
     expect(controller.selection, isNull);
   });
 

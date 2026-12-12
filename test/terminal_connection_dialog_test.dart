@@ -419,6 +419,87 @@ void main() {
     },
   );
 
+  testWidgets('a multiplexer drag selection gets handles that re-send the drag',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final repository = await VaultRepository.open();
+    final session = ActiveTerminalSession(
+      id: 'mux-1',
+      host: _host('mux', 'zellij'),
+      terminal: Terminal(),
+      verifyHostKey: _acceptHostKey,
+      keyboardInteractive: null,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          vaultRepositoryProvider.overrideWithValue(repository),
+          sessionControllerProvider.overrideWith(
+            (ref) => _SeededSessionController(
+              ref.read(vaultControllerProvider.notifier),
+              ref,
+              SessionState(sessions: [session]),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: TerminalScreen())),
+      ),
+    );
+    await tester.pump();
+    final sent = <String>[];
+    session.terminal.onOutput = sent.add;
+    // zellij: alternate screen, any-event mouse tracking, SGR encoding.
+    session.terminal
+        .write('\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h\x1b[H'
+            'cd ~/bin && sudo install -m 755 mihomo.new mihomo');
+    await tester.pump();
+
+    final render = tester
+        .state<TerminalViewState>(find.byType(TerminalView))
+        .renderTerminal;
+    Offset at(int x, int y) =>
+        render.localToGlobal(render.getOffset(CellOffset(x, y)) +
+            Offset(render.cellSize.width / 2, render.cellSize.height / 2));
+    final hold = await tester.startGesture(at(3, 0));
+    await tester.pump(const Duration(milliseconds: 600));
+    await hold.moveTo(at(8, 0));
+    await tester.pump();
+    await hold.moveTo(at(12, 0));
+    await tester.pump();
+    await hold.up();
+    await tester.pumpAndSettle();
+    final mouse = sent.where((e) => e.startsWith('\x1b[<')).toList();
+    // SGR columns and rows are 1-based.
+    expect(mouse.first, '\x1b[<0;4;1M');
+    expect(mouse.last, '\x1b[<0;13;1m');
+    expect(find.byType(BottomSheet), findsNothing);
+
+    final endHandle = find.byKey(const ValueKey('mux-selection-handle-end'));
+    expect(endHandle, findsOneWidget);
+    expect(find.byKey(const ValueKey('mux-selection-handle-start')),
+        findsOneWidget);
+
+    // Moving the end handle five cells right re-selects from the start.
+    sent.clear();
+    final handle = await tester.startGesture(tester.getCenter(endHandle));
+    await tester.pump();
+    for (var i = 1; i <= 5; i++) {
+      await handle.moveBy(Offset(render.cellSize.width, 0));
+      await tester.pump();
+    }
+    await handle.up();
+    await tester.pumpAndSettle();
+    final redo = sent.where((e) => e.startsWith('\x1b[<')).toList();
+    expect(redo.first, '\x1b[<0;4;1M');
+    expect(redo.where((e) => e.startsWith('\x1b[<32;')), isNotEmpty);
+    expect(redo.last, '\x1b[<0;18;1m');
+
+    // A new touch on the terminal drops the handles.
+    await tester.tapAt(at(30, 5));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(endHandle, findsNothing);
+  });
+
   for (final brightness in Brightness.values) {
     testWidgets(
       'custom background makes the xterm canvas transparent in ${brightness.name} mode',
