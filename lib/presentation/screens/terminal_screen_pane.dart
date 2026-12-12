@@ -509,16 +509,17 @@ class _TerminalPaneState extends State<_TerminalPane>
                   onPanUpdate: (details) => _updateHandleDrag(false, details),
                   onPanEnd: _endHandleDrag,
                 ),
+              // Full-screen apps copy through a long press (the copy sheet),
+              // so the button only appears for a selection in the shell.
               if (!widget.pictureInPicture &&
-                  (selection != null || _alternateScreen))
+                  selection != null &&
+                  !_alternateScreen)
                 Positioned(
                   top: widget.hasTopRightOverlay ? 46 : 10,
                   right: 10,
                   child: FilledButton.tonalIcon(
                     key: const ValueKey('copy-terminal-selection'),
-                    onPressed: _alternateScreen
-                        ? () => _showCopySnapshot(atCursor: true)
-                        : _copySelection,
+                    onPressed: _copySelection,
                     icon: const Icon(Icons.copy_outlined, size: 18),
                     label: const LText('复制'),
                   ),
@@ -530,7 +531,8 @@ class _TerminalPaneState extends State<_TerminalPane>
                     // Below the copy button when it is shown.
                     top: (widget.hasTopRightOverlay ? 46 : 10) +
                         (!widget.pictureInPicture &&
-                                (selection != null || _alternateScreen)
+                                selection != null &&
+                                !_alternateScreen
                             ? 48
                             : 0),
                   ),
@@ -644,30 +646,36 @@ class _TerminalPaneState extends State<_TerminalPane>
 
   /// Opens the copy sheet for a full-screen app. When the screen is split
   /// into framed panes (zellij), the sheet starts with the pane under [at]
-  /// (a long press) or under the cursor ([atCursor], the copy button, which in
-  /// zellij is the focused pane), without its frame.
-  Future<void> _showCopySnapshot({Offset? at, bool atCursor = false}) async {
+  /// (the long press), without its frame. Rows the app wrapped are joined
+  /// again, so a copied command pastes as one line.
+  Future<void> _showCopySnapshot({required Offset at}) async {
     if (!mounted || _copySnapshotOpen) return;
     _copyHoldTimer?.cancel();
     _copySnapshotOpen = true;
     final buffer = widget.session.terminal.buffer;
     final text = buffer.getText();
     CellOffset? point;
-    if (at != null) {
-      final render = _terminalViewKey.currentState?.renderTerminal;
-      if (render != null && render.attached && render.hasSize) {
-        point = render.getCellOffset(render.globalToLocal(at));
-      }
-    } else if (atCursor) {
-      point = CellOffset(buffer.cursorX, buffer.absoluteCursorY);
+    final render = _terminalViewKey.currentState?.renderTerminal;
+    if (render != null && render.attached && render.hasSize) {
+      point = render.getCellOffset(render.globalToLocal(at));
     }
     final pane = point == null ? null : paneTextAt(buffer, point);
+    final unwrappedPane =
+        point == null ? null : paneTextAt(buffer, point, unwrap: true);
+    // Side-by-side panes make whole-screen rows meaningless to rejoin.
+    final unwrappedText =
+        pane == null ? unwrapSoftWraps(text, width: buffer.viewWidth) : text;
     try {
       await showAppleBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
-        builder: (_) => _TerminalCopySheet(text: text, paneText: pane),
+        builder: (_) => _TerminalCopySheet(
+          text: text,
+          unwrappedText: unwrappedText,
+          paneText: pane,
+          unwrappedPaneText: unwrappedPane,
+        ),
       );
     } finally {
       _copySnapshotOpen = false;
@@ -762,8 +770,8 @@ class _TerminalPaneState extends State<_TerminalPane>
     if (selection == null) return;
     final buffer = widget.session.terminal.buffer;
     // Leave out zellij / tmux pane frames drawn around the selected text.
-    final text =
-        paneAwareSelectionText(buffer, selection) ?? buffer.getText(selection);
+    final text = paneAwareSelectionText(buffer, selection, unwrap: true) ??
+        buffer.getText(selection);
     if (text.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: text));
     _controller.clearSelection();
@@ -778,26 +786,44 @@ class _TerminalPaneState extends State<_TerminalPane>
 }
 
 class _TerminalCopySheet extends StatefulWidget {
-  const _TerminalCopySheet({required this.text, this.paneText});
+  const _TerminalCopySheet({
+    required this.text,
+    required this.unwrappedText,
+    this.paneText,
+    this.unwrappedPaneText,
+  });
   final String text;
+
+  /// [text] with rows the app wrapped joined again; shown by default.
+  final String unwrappedText;
 
   /// The pressed pane without its frame; when set, the sheet shows it first
   /// and offers the whole screen as a toggle.
   final String? paneText;
+  final String? unwrappedPaneText;
   @override
   State<_TerminalCopySheet> createState() => _TerminalCopySheetState();
 }
 
 class _TerminalCopySheetState extends State<_TerminalCopySheet> {
   late bool _wholeScreen = widget.paneText == null;
-  late final _text =
-      TextEditingController(text: widget.paneText ?? widget.text);
+
+  /// Whether wrapped rows are joined; off shows the rows exactly as drawn.
+  bool _unwrap = true;
+  late final _text = TextEditingController(text: _shown);
+
+  String get _shown => _wholeScreen
+      ? (_unwrap ? widget.unwrappedText : widget.text)
+      : (_unwrap ? widget.unwrappedPaneText! : widget.paneText!);
 
   void _toggleWholeScreen() {
     setState(() => _wholeScreen = !_wholeScreen);
-    _text.value = TextEditingValue(
-      text: _wholeScreen ? widget.text : widget.paneText!,
-    );
+    _text.value = TextEditingValue(text: _shown);
+  }
+
+  void _toggleUnwrap() {
+    setState(() => _unwrap = !_unwrap);
+    _text.value = TextEditingValue(text: _shown);
   }
 
   @override
@@ -819,6 +845,13 @@ class _TerminalCopySheetState extends State<_TerminalCopySheet> {
                 onPressed: _toggleWholeScreen,
                 child: LText(_wholeScreen ? '当前窗格' : '整屏'),
               ),
+            IconButton(
+              key: const ValueKey('copy-terminal-unwrap'),
+              tooltip: localized(_unwrap ? '按屏幕原样换行' : '合并自动折行'),
+              isSelected: _unwrap,
+              onPressed: _toggleUnwrap,
+              icon: const Icon(Icons.wrap_text),
+            ),
             ValueListenableBuilder<TextEditingValue>(
               valueListenable: _text,
               builder: (_, value, child) => TextButton(

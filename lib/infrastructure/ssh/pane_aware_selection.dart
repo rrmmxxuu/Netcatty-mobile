@@ -16,9 +16,15 @@ import 'package:xterm2/xterm.dart';
 /// or junction (the frame's top or bottom edge, including zellij's title bar)
 /// are dropped.
 ///
+/// With [unwrap], rows the app wrapped are joined again ([unwrapSoftWraps]).
+///
 /// Returns null when neither border is found, so the caller can fall back to
 /// the regular [Buffer.getText].
-String? paneAwareSelectionText(Buffer buffer, BufferRange range) {
+String? paneAwareSelectionText(
+  Buffer buffer,
+  BufferRange range, {
+  bool unwrap = false,
+}) {
   final selection = range.normalized;
   final width = buffer.viewWidth;
   final top = math.max(selection.begin.y, 0);
@@ -80,7 +86,10 @@ String? paneAwareSelectionText(Buffer buffer, BufferRange range) {
       from < to ? buffer.lines[row].getText(from, to).trimRight() : '',
     );
   }
-  return rows.join('\n');
+  final text = rows.join('\n');
+  return unwrap
+      ? unwrapSoftWraps(text, width: contentEnd - contentStart)
+      : text;
 }
 
 /// Unicode block "Box Drawing", U+2500–U+257F.
@@ -116,11 +125,14 @@ bool _isVertical(int char) => const {
 /// short verticals of tables and inline boxes inside the pane. The right side
 /// must span the same rows as the left one.
 ///
+/// With [unwrap], rows the app wrapped are joined again ([unwrapSoftWraps]).
+///
 /// Returns null when no such frame surrounds [point].
 String? paneTextAt(
   Buffer buffer,
   CellOffset point, {
   int minPaneRows = 3,
+  bool unwrap = false,
 }) {
   final width = buffer.viewWidth;
   final height = buffer.lines.length;
@@ -186,5 +198,72 @@ String? paneTextAt(
   while (lines.isNotEmpty && lines.last.isEmpty) {
     lines.removeLast();
   }
-  return lines.join('\n');
+  final text = lines.join('\n');
+  return unwrap ? unwrapSoftWraps(text, width: to - from) : text;
 }
+
+/// Joins rows that a full-screen app wrapped to fit the pane.
+///
+/// Inside zellij (and in TUIs such as Claude Code that wrap their own text)
+/// the terminal never learns which line breaks are soft: every wrapped row is
+/// a separate line, so copied commands came out cut into pieces and pasting
+/// them ran each piece on its own.
+///
+/// A break is treated as a wrap when the row could not have held more:
+/// - the row reaches the right edge ([width]), a hard wrap mid-word: the next
+///   row is appended without a space;
+/// - or the next row's first word would not have fitted after it on the row,
+///   a word wrap: the rows are joined with one space.
+///
+/// Word wraps are measured against the pane width less [_wrapMargin]
+/// columns, since apps such as Claude Code keep a margin and wrap short of the
+/// pane edge. A break next to a shorter row is kept, so short output such as
+/// `ls` stays one entry per row. Leading indentation of the
+/// continuation row is dropped. Empty rows, rows of box-drawing characters
+/// (rules, frames) and rows that start a list item or a prompt keep their
+/// breaks.
+String unwrapSoftWraps(String text, {required int width}) {
+  final lines = text.split('\n');
+  if (lines.length < 2) return text;
+  final wrapWidth = math.max(width - _wrapMargin, width ~/ 2);
+
+  bool isRule(String line) {
+    final trimmed = line.trim();
+    return trimmed.isEmpty ||
+        trimmed.runes.every((c) => _isBoxDrawing(c) || c == 0x20);
+  }
+
+  final out = StringBuffer(lines.first);
+  var current = lines.first.trimRight();
+  for (var i = 1; i < lines.length; i++) {
+    final next = lines[i];
+    final body = next.trimLeft();
+    var joined = false;
+    if (!isRule(current) && !isRule(next) && !_startsItem.hasMatch(body)) {
+      final used = current.runes.length;
+      final firstWord = body.split(' ').first.runes.length;
+      if (used >= width) {
+        out.write(body);
+        joined = true;
+      } else if (used + 1 + firstWord > wrapWidth) {
+        out.write(' ');
+        out.write(body);
+        joined = true;
+      }
+    }
+    if (joined) {
+      current = body.trimRight();
+    } else {
+      out.write('\n');
+      out.write(next);
+      current = next.trimRight();
+    }
+  }
+  return out.toString();
+}
+
+/// A row starting a list item, an app's message marker or a prompt.
+final _startsItem = RegExp(r'^([-*+•·⏺⎿●○◦▪$#>❯»]\s|\d{1,3}[.)]\s)');
+
+/// Columns an app may leave free at the right edge when it wraps its text.
+const _wrapMargin = 6;

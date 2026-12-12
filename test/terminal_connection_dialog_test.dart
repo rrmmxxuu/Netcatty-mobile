@@ -346,8 +346,9 @@ void main() {
       await hold.up();
       await tester.pumpAndSettle();
       expect(sent, isEmpty);
-      expect(find.byKey(const ValueKey('copy-terminal-selection')),
-          findsOneWidget);
+      // Full-screen apps copy through the long press only: no copy button.
+      expect(
+          find.byKey(const ValueKey('copy-terminal-selection')), findsNothing);
       String? copiedText;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform,
@@ -376,8 +377,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('copy-terminal-snapshot')));
       await tester.pumpAndSettle();
       expect(copiedText, 'alpha');
-      // Explicit entry also works without an xterm selection, and supports copy all.
-      await tester.tap(find.byKey(const ValueKey('copy-terminal-selection')));
+      // A second long press opens a fresh snapshot, which supports copy all.
+      final again = await tester.startGesture(wordPosition);
+      await tester.pump(const Duration(milliseconds: 600));
+      await again.up();
       await tester.pumpAndSettle();
       final updated = tester
           .widget<TextField>(

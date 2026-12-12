@@ -118,4 +118,43 @@ void main() {
       expect(paneTextAt(terminal.buffer, const CellOffset(1, 1)), isNull);
     });
   });
+
+  group('unwrapSoftWraps', () {
+    test('rejoins a command an app word-wrapped across rows', () {
+      // As Claude Code in a zellij pane on a phone showed it (2026-12-12).
+      const wrapped = '  cd ~/Projects/clash-for-linux/runtime/bin && sudo\n'
+          '  install -m 755\n'
+          '  mihomo-smartlite-v1.19.34.08-dev-61532950 mihomo.new\n'
+          '  && sudo mv mihomo.new mihomo && sudo systemctl';
+      expect(
+        unwrapSoftWraps(wrapped, width: 56),
+        '  cd ~/Projects/clash-for-linux/runtime/bin && sudo install -m 755 '
+        'mihomo-smartlite-v1.19.34.08-dev-61532950 mihomo.new && sudo mv '
+        'mihomo.new mihomo && sudo systemctl',
+      );
+    });
+
+    test('a row filling the pane joins mid-word', () {
+      expect(
+        unwrapSoftWraps('https://example.com/ab\ncdef', width: 22),
+        'https://example.com/abcdef',
+      );
+    });
+
+    test('keeps breaks whose next word would have fitted', () {
+      const text = 'total 8\n'
+          'drwxr-xr-x  2 user staff  64 Dec 12 a-long-directory\n'
+          'file.txt';
+      expect(unwrapSoftWraps(text, width: 80), text);
+    });
+
+    test('keeps blank rows, rules and list items', () {
+      const text = 'a fairly long line of text that wraps here\n'
+          '\n'
+          '- a list item that is long enough to be wide\n'
+          '- next item\n'
+          '──────────────────────────────────────────';
+      expect(unwrapSoftWraps(text, width: 60), text);
+    });
+  });
 }
