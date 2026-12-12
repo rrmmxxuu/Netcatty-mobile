@@ -124,6 +124,9 @@ class TerminalView extends StatefulWidget {
     this.keepImeContext = false,
     this.onFloatingCursor,
     this.touchTapsAsClicks = false,
+    this.touchLongPressDragsAsMouse = false,
+    this.onTouchLongPressEnd,
+    this.onClipboardStored,
     this.keyboardAppearance = Brightness.dark,
     this.cursorType = TerminalCursorType.block,
     this.alwaysShowCursor = false,
@@ -213,6 +216,28 @@ class TerminalView extends StatefulWidget {
   /// held whenever the touch turns into a scroll or a long press. Off by
   /// default (upstream behaviour).
   final bool touchTapsAsClicks;
+
+  /// Netcatty: when the running program reports mouse drags (zellij, tmux
+  /// with `mouse on`), a finger long press followed by a drag is reported as a
+  /// left-button mouse drag, so the program selects and copies the text itself
+  /// (zellij and tmux send it back through OSC 52). Only they know which rows
+  /// they wrapped and where their pane frames are, so their copy keeps a
+  /// wrapped command on one line, as on a desktop.
+  ///
+  /// The press is sent on the first move after the hold, so a hold without a
+  /// drag sends nothing: it ends in [onTouchLongPressEnd] with `dragged` false.
+  /// While this applies, the long press does not start a local selection.
+  /// Off by default (upstream behaviour).
+  final bool touchLongPressDragsAsMouse;
+
+  /// Netcatty: called when a long press taken over by
+  /// [touchLongPressDragsAsMouse] ends. [dragged] tells whether it was sent to
+  /// the program as a mouse drag.
+  final void Function(Offset globalPosition, bool dragged)? onTouchLongPressEnd;
+
+  /// Netcatty: called after the program stored text on the clipboard through
+  /// OSC 52.
+  final VoidCallback? onClipboardStored;
 
   /// The appearance of the keyboard. [Brightness.dark] by default.
   ///
@@ -404,9 +429,20 @@ class TerminalViewState extends State<TerminalView> {
   }
 
   void _storeClipboard(String selector, String text) {
-    if (!_focusNode.hasFocus) return;
+    // A copy the user just made by dragging is accepted even while the
+    // keyboard (focus) is away; other background writes are not.
+    final dragged = _touchMouseDragEndedAt;
+    final justDragged = dragged != null &&
+        DateTime.now().difference(dragged) < const Duration(seconds: 3);
+    if (!_focusNode.hasFocus && !justDragged) return;
     unawaited(Clipboard.setData(ClipboardData(text: text)));
+    widget.onClipboardStored?.call();
   }
+
+  /// When the last long-press mouse drag ended; see [_storeClipboard].
+  DateTime? _touchMouseDragEndedAt;
+
+  void markTouchMouseDragEnded() => _touchMouseDragEndedAt = DateTime.now();
 
   Future<String?> _queryClipboard(String selector) async {
     if (!_focusNode.hasFocus) return null;

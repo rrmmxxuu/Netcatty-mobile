@@ -38,7 +38,20 @@ forwarding text, deletes or actions, then restores the hidden field's committed
 text and caret at the end. With no callback installed at start, the field uses
 its usual input behavior.
 
+Local change: an opt-in `touchLongPressDragsAsMouse` flag on `TerminalView`
+(off by default). When the running program reports mouse drags (zellij, tmux
+with `mouse on`), a finger long press followed by a drag is sent as a
+left-button drag (press on the first move to another cell, motion per cell,
+release on lift) instead of starting a local selection, so the program selects
+and copies itself and its OSC 52 copy keeps wrapped rows joined. A hold without
+a drag sends nothing and is reported through `onTouchLongPressEnd`. OSC 52
+stores within 3 s after such a drag are accepted without focus, and every
+store calls `onClipboardStored`. Touches `lib/src/terminal_view.dart`,
+`lib/src/ui/gesture/gesture_handler.dart` and
+`lib/src/ui/gesture/gesture_detector.dart` (long-press end callback).
+
 To upgrade: copy the new release's `lib/`, `LICENSE` and `pubspec.yaml` here and
 re-apply the changes in `lib/src/terminal_view.dart` (including the
 floating-cursor callback), `lib/src/ui/custom_text_edit.dart`,
-`lib/src/ui/glyph_fit.dart`, and `lib/src/ui/painter.dart`.
+`lib/src/ui/glyph_fit.dart`, `lib/src/ui/painter.dart`, and the gesture files
+under `lib/src/ui/gesture/`.
