@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:xterm2/src/core/buffer/cell_offset.dart';
 import 'package:flutter/widgets.dart';
 import 'package:xterm2/src/core/mouse/button.dart';
 import 'package:xterm2/src/core/mouse/button_state.dart';
@@ -79,6 +80,7 @@ class _TerminalGestureHandlerState extends State<TerminalGestureHandler> {
         onTertiaryTapUp: onTertiaryTapUp,
         onLongPressStart: onLongPressStart,
         onLongPressMoveUpdate: onLongPressMoveUpdate,
+        onLongPressEnd: onLongPressEnd,
         // onLongPressUp: onLongPressUp,
         onDragStart: onDragStart,
         onDragUpdate: onDragUpdate,
@@ -238,12 +240,78 @@ class _TerminalGestureHandlerState extends State<TerminalGestureHandler> {
     renderTerminal.selectLine(details.localPosition);
   }
 
+  /// A long press taken over by [TerminalView.touchLongPressDragsAsMouse].
+  bool _mouseDragHold = false;
+
+  /// Whether the mouse button press of [_mouseDragHold] was sent.
+  bool _mouseDragPressed = false;
+
+  /// Cell of the last reported press or motion, to skip repeats.
+  CellOffset? _mouseDragCell;
+
+  bool get _longPressDragsAsMouse {
+    final view = widget.terminalView.widget;
+    if (!view.touchLongPressDragsAsMouse || widget.readOnly) return false;
+    return switch (view.terminal.mouseMode) {
+      MouseMode.upDownScrollDrag || MouseMode.upDownScrollMove => true,
+      _ => false,
+    };
+  }
+
+  void _sendMouseDrag(Offset local, TerminalMouseButtonState state,
+      {bool motion = false}) {
+    final cell = renderTerminal.getCellOffset(local);
+    if (motion && cell == _mouseDragCell) return;
+    _mouseDragCell = cell;
+    renderTerminal.mouseEvent(
+      TerminalMouseButton.left,
+      state,
+      local,
+      motion: motion,
+    );
+  }
+
   void onLongPressStart(LongPressStartDetails details) {
     _lastLongPressStartDetails = details;
+    _mouseDragHold = _longPressDragsAsMouse;
+    _mouseDragPressed = false;
+    _mouseDragCell = null;
+    if (_mouseDragHold) {
+      HapticFeedback.selectionClick();
+      return;
+    }
     renderTerminal.selectWord(details.localPosition);
   }
 
+  void onLongPressEnd(LongPressEndDetails details) {
+    if (!_mouseDragHold) return;
+    _mouseDragHold = false;
+    final dragged = _mouseDragPressed;
+    if (dragged) {
+      _sendMouseDrag(details.localPosition, TerminalMouseButtonState.up);
+      terminalView.markTouchMouseDragEnded();
+    }
+    _mouseDragPressed = false;
+    terminalView.widget.onTouchLongPressEnd
+        ?.call(details.globalPosition, dragged);
+  }
+
   void onLongPressMoveUpdate(LongPressMoveUpdateDetails details) {
+    if (_mouseDragHold) {
+      if (!_mouseDragPressed) {
+        // Ignore jitter: only a move to another cell starts the drag.
+        final start = _lastLongPressStartDetails!.localPosition;
+        if (renderTerminal.getCellOffset(details.localPosition) ==
+            renderTerminal.getCellOffset(start)) {
+          return;
+        }
+        _mouseDragPressed = true;
+        _sendMouseDrag(start, TerminalMouseButtonState.down);
+      }
+      _sendMouseDrag(details.localPosition, TerminalMouseButtonState.down,
+          motion: true);
+      return;
+    }
     renderTerminal.selectWord(
       _lastLongPressStartDetails!.localPosition,
       details.localPosition,

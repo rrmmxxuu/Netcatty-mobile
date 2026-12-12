@@ -558,8 +558,11 @@ class _TerminalPaneState extends State<_TerminalPane>
             }));
           }
           _copyHoldTimer?.cancel();
+          // Under zellij / tmux the hold is TerminalView's: dragging after it
+          // lets them copy, releasing opens the sheet (_onTouchLongPressEnd).
           if (_alternateScreen &&
               !widget.pictureInPicture &&
+              !_muxDragsCopy &&
               event.kind == PointerDeviceKind.touch) {
             _copyHoldOrigin = event.position;
             // Extract text only after the hold is recognized, never on a swipe.
@@ -603,6 +606,9 @@ class _TerminalPaneState extends State<_TerminalPane>
                   _spaceJoystickEnabled ? _handleFloatingCursor : null,
               // zellij tabs and panes react to taps when mouse mode is on.
               touchTapsAsClicks: !widget.pictureInPicture,
+              touchLongPressDragsAsMouse: !widget.pictureInPicture,
+              onTouchLongPressEnd: _onTouchLongPressEnd,
+              onClipboardStored: _onClipboardStored,
               deleteDetection: true,
               focusNode: _focusNode,
               autofocus: !widget.pictureInPicture && widget.tapToKeyboard,
@@ -642,6 +648,34 @@ class _TerminalPaneState extends State<_TerminalPane>
     if (lineHeight > 0 && (lineHeight - (_lineHeight ?? 0)).abs() > 0.01) {
       setState(() => _lineHeight = lineHeight);
     }
+  }
+
+  /// Whether a long press and drag goes to the running program as a mouse
+  /// drag (see [TerminalView.touchLongPressDragsAsMouse]): zellij and tmux
+  /// select and copy themselves, joining the rows they wrapped.
+  bool get _muxDragsCopy {
+    if (widget.pictureInPicture) return false;
+    return switch (widget.session.terminal.mouseMode) {
+      MouseMode.upDownScrollDrag || MouseMode.upDownScrollMove => true,
+      _ => false,
+    };
+  }
+
+  void _onTouchLongPressEnd(Offset globalPosition, bool dragged) {
+    // A hold without a drag still opens the copy sheet.
+    if (!dragged && _alternateScreen) _showCopySnapshot(at: globalPosition);
+  }
+
+  void _onClipboardStored() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: LText('已复制终端文本'),
+          duration: Duration(seconds: 1),
+        ),
+      );
   }
 
   /// Opens the copy sheet for a full-screen app. When the screen is split
